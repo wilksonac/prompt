@@ -423,12 +423,16 @@
                         ...formData,
                         createdAt: serverTimestamp()
                     });
+                    
+                    alert("Prompt salvo com sucesso!");
+                    
                     setFormData({ title: '', description: '', category: 'Geral', body: '' });
                     setView('dashboard');
                 } catch (e) {
                     alert("Erro ao salvar: " + e.message);
+                } finally {
+                    setSaving(false);
                 }
-                setSaving(false);
             };
 
             const filteredPrompts = prompts.filter(p => 
