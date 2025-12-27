@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <!-- Viewport Meta Tag essencial para Mobile-First e prevenir zoom -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- Identidade e Ícones -->
+    <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/1005/1005141.png"> 
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/1005/1005141.png">
+    
+    <title>Prompt Dashboard</title>
+
+    <!-- Tailwind CSS (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- React & ReactDOM (CDN) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel para JSX (CDN) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Estilos globais e Reset de Inputs -->
+    <style>
+        /* CSS Reset para inputs padronizados */
+        input[type="date"],
+        input[type="time"],
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            line-height: 1.25;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc; /* Slate-50 */
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+        .pt-safe { padding-top: env(safe-area-inset-top); }
+
+        /* Utilitário para esconder barra de rolagem mas manter funcionalidade */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+    </style>
+</head>
+<body>
+
+    <div id="root"></div>
+
+    <!-- Script Type Module para suportar Imports do Firebase -->
+    <script type="text/babel" data-type="module">
+        // --- Tratamento de Erros (Anti-White Screen) ---
+        window.onerror = function(message, source, lineno, colno, error) {
+            document.getElementById('root').innerHTML = `
+                <div style="color: #ef4444; padding: 20px; font-family: monospace; background: #fee2e2; height: 100vh; display:flex; flex-direction:column; justify-content:center;">
+                    <h3 style="font-weight: bold; font-size: 1.2em; margin-bottom:10px;">⚠️ Erro de Execução</h3>
+                    <p>${message}</p>
+                    <small style="margin-top:10px; color:#b91c1c;">Linha: ${lineno}</small>
+                </div>
+            `;
+        };
+
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+        
+        const { useState, useEffect, useMemo } = React;
+
+        // ------------------------------------------------------------------
+        // CONFIGURAÇÃO FIREBASE
+        // ------------------------------------------------------------------
+        const firebaseConfig = {
+            apiKey: "AIzaSyAjpPeg7QFVs8mU-DT8YlQSschDxPV0kl4",
+            authDomain: "prompt-67873.firebaseapp.com",
+            projectId: "prompt-67873",
+            storageBucket: "prompt-67873.firebasestorage.app",
+            messagingSenderId: "168441354610",
+            appId: "1:168441354610:web:eca2aff1f58fdb37a865eb"
+        };
+
+        // Inicialização Segura
+        let db;
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+        } catch (e) {
+            console.error("Erro ao inicializar Firebase:", e);
+        }
+
+        // --- Componentes de UI Padronizados ---
+
+        const InputField = ({ label, type = "text", value, onChange, placeholder, name }) => (
+            <div className="mb-4">
+                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1 ml-1">
+                    {label}
+                </label>
+                <input 
+                    name={name}
+                    type={type}
+                    value={value}
+                    onChange={onChange}
+                    placeholder={placeholder}
+                    className="
+                        appearance-none block w-full h-12 px-4 
+                        rounded-xl border border-gray-200 bg-white 
+                        text-gray-900 placeholder-gray-400 
+                        focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent
+                        text-base shadow-sm transition-all
+                    "
+                />
+            </div>
+        );
+
+        // TextArea customizado para o corpo do prompt
+        const TextAreaField = ({ label, value, onChange, placeholder, name }) => (
+            <div className="mb-4 flex-1 flex flex-col min-h-0">
+                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1 ml-1">
+                    {label}
+                </label>
+                <textarea 
+                    name={name}
+                    value={value}
+                    onChange={onChange}
+                    placeholder={placeholder}
+                    className="
+                        appearance-none block w-full flex-1 p-4 
+                        rounded-xl border border-gray-200 bg-white 
+                        text-gray-900 placeholder-gray-400 font-mono text-sm
+                        focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent
+                        shadow-sm resize-none transition-all
+                    "
+                    style={{ minHeight: '150px' }}
+                />
+            </div>
+        );
+
+        const SelectField = ({ label, value, onChange, options, name }) => (
+            <div className="mb-4">
+                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1 ml-1">
+                    {label}
+                </label>
+                <div className="relative">
+                    <select 
+                        name={name}
+                        value={value}
+                        onChange={onChange}
+                        className="
+                            appearance-none block w-full h-12 pl-4 pr-10 
+                            rounded-xl border border-gray-200 bg-white 
+                            text-gray-900 
+                            focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent
+                            text-base shadow-sm transition-all
+                        "
+                    >
+                        {options.map((opt, idx) => (
+                            <option key={idx} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-gray-400">
+                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+                    </div>
+                </div>
+            </div>
+        );
+
+        // Card de Prompt
+        const PromptCard = ({ prompt, onClick }) => (
+            <div 
+                onClick={() => onClick(prompt)}
+                className="bg-white p-5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-slate-100 active:scale-[0.98] transition-all cursor-pointer mb-3 animate-fade-in"
+            >
+                <div className="flex justify-between items-start mb-2">
+                    <span className="inline-block px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-600">
+                        {prompt.category || 'Geral'}
+                    </span>
+                    <span className="text-xs text-gray-400">{new Date(prompt.createdAt?.seconds * 1000).toLocaleDateString('pt-BR')}</span>
+                </div>
+                <h3 className="text-lg font-bold text-gray-900 leading-tight mb-1">{prompt.title}</h3>
+                <p className="text-sm text-gray-500 line-clamp-2">{prompt.description}</p>
+            </div>
+        );
+
+        // Modal de Detalhes (Tela cheia no mobile)
+        const DetailModal = ({ prompt, onClose }) => {
+            const [copied, setCopied] = useState(false);
+
+            if (!prompt) return null;
+
+            const handleCopy = () => {
+                navigator.clipboard.writeText(prompt.body).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                }).catch(err => alert('Erro ao copiar: ' + err));
+            };
+
+            return (
+                <div className="fixed inset-0 z-50 bg-white flex flex-col animate-fade-in">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-white/80 backdrop-blur-md pt-safe">
+                        <button onClick={onClose} className="p-2 -ml-2 text-gray-500 rounded-full hover:bg-gray-100">
+                            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
+                        </button>
+                        <h2 className="text-sm font-semibold text-gray-900 uppercase tracking-wide">Detalhes do Prompt</h2>
+                        <div className="w-8"></div> {/* Spacer */}
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-5 pb-32">
+                        <h1 className="text-2xl font-bold text-gray-900 mb-2">{prompt.title}</h1>
+                        <p className="text-gray-500 mb-6">{prompt.description}</p>
+
+                        <div className="relative group">
+                            <div className="absolute top-2 right-2 flex gap-2">
+                                <span className={`text-xs font-bold text-green-600 bg-green-100 px-2 py-1 rounded transition-opacity ${copied ? 'opacity-100' : 'opacity-0'}`}>
+                                    Copiado!
+                                </span>
+                            </div>
+                            <pre className="bg-slate-900 text-slate-50 p-4 rounded-xl text-sm font-mono whitespace-pre-wrap leading-relaxed shadow-inner overflow-x-auto border border-slate-800">
+                                {prompt.body}
+                            </pre>
+                        </div>
+                    </div>
+
+                    <div className="fixed bottom-0 left-0 w-full p-4 bg-white border-t border-gray-100 pb-safe">
+                        <button 
+                            onClick={handleCopy}
+                            className={`w-full h-12 rounded-xl font-bold text-white shadow-lg transition-all flex items-center justify-center gap-2 active:scale-[0.98] ${copied ? 'bg-green-600 shadow-green-200' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'}`}
+                        >
+                            {copied ? (
+                                <>
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
+                                    <span>Texto Copiado</span>
+                                </>
+                            ) : (
+                                <>
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
+                                    <span>Copiar Prompt</span>
+                                </>
+                            )}
+                        </button>
+                    </div>
+                </div>
+            );
+        };
+
+        const BottomNav = ({ currentView, onChangeView }) => (
+            <div className="fixed bottom-0 left-0 w-full bg-white/90 backdrop-blur-lg border-t border-gray-200 flex justify-around items-center h-16 pb-safe z-40">
+                <button onClick={() => onChangeView('dashboard')} className={`flex flex-col items-center justify-center w-full h-full transition-colors ${currentView === 'dashboard' ? 'text-indigo-600' : 'text-gray-400'}`}>
+                    <svg className="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
+                    <span className="text-[10px] font-bold uppercase">Dashboard</span>
+                </button>
+                
+                <button onClick={() => onChangeView('add')} className={`flex flex-col items-center justify-center w-full h-full transition-colors ${currentView === 'add' ? 'text-indigo-600' : 'text-gray-400'}`}>
+                    <svg className="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" /></svg>
+                    <span className="text-[10px] font-bold uppercase">Novo</span>
+                </button>
+
+                <button onClick={() => onChangeView('settings')} className={`flex flex-col items-center justify-center w-full h-full transition-colors ${currentView === 'settings' ? 'text-indigo-600' : 'text-gray-400'}`}>
+                    <svg className="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                    <span className="text-[10px] font-bold uppercase">Config</span>
+                </button>
+            </div>
+        );
+
+        // --- App Principal ---
+
+        const App = () => {
+            const [view, setView] = useState('dashboard');
+            const [prompts, setPrompts] = useState([]);
+            const [filter, setFilter] = useState('');
+            const [selectedPrompt, setSelectedPrompt] = useState(null);
+            const [loading, setLoading] = useState(true);
+            const [isConfigured, setIsConfigured] = useState(firebaseConfig.apiKey !== "SUA_API_KEY");
+
+            // Form States
+            const [formData, setFormData] = useState({ title: '', description: '', category: 'Geral', body: '' });
+            const [saving, setSaving] = useState(false);
+
+            useEffect(() => {
+                if (!isConfigured) {
+                    setLoading(false);
+                    return;
+                }
+
+                // Listener em Tempo Real do Firestore
+                const q = query(collection(db, "prompts"), orderBy("createdAt", "desc"));
+                const unsubscribe = onSnapshot(q, (snapshot) => {
+                    const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    setPrompts(data);
+                    setLoading(false);
+                }, (error) => {
+                    console.error("Erro Firestore:", error);
+                    alert("Erro ao conectar no banco: " + error.message);
+                    setLoading(false);
+                });
+
+                return () => unsubscribe();
+            }, [isConfigured]);
+
+            const handleSave = async () => {
+                if (!formData.title || !formData.body) return alert("Preencha Título e o Prompt.");
+                
+                setSaving(true);
+                try {
+                    await addDoc(collection(db, "prompts"), {
+                        ...formData,
+                        createdAt: serverTimestamp()
+                    });
+                    setFormData({ title: '', description: '', category: 'Geral', body: '' });
+                    setView('dashboard');
+                } catch (e) {
+                    alert("Erro ao salvar: " + e.message);
+                }
+                setSaving(false);
+            };
+
+            const filteredPrompts = prompts.filter(p => 
+                p.title.toLowerCase().includes(filter.toLowerCase()) || 
+                p.description.toLowerCase().includes(filter.toLowerCase()) ||
+                p.category.toLowerCase().includes(filter.toLowerCase())
+            );
+
+            // --- Views ---
+
+            if (!isConfigured) return (
+                <div className="flex flex-col h-screen items-center justify-center p-6 bg-slate-50 text-center">
+                    <div className="w-20 h-20 bg-orange-100 text-orange-500 rounded-full flex items-center justify-center mb-6">
+                        <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                    </div>
+                    <h1 className="text-xl font-bold text-gray-900 mb-2">Configuração Pendente</h1>
+                    <p className="text-gray-500 mb-6 max-w-xs">Você precisa editar o arquivo <code>index.html</code> e inserir suas credenciais do Firebase na linha ~85.</p>
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 text-left w-full text-xs font-mono overflow-auto">
+                        const firebaseConfig = &#123;<br/>
+                        &nbsp;&nbsp;apiKey: "SUA_API_KEY",<br/>
+                        &nbsp;&nbsp;...<br/>
+                        &#125;;
+                    </div>
+                </div>
+            );
+
+            const DashboardView = () => (
+                <div className="flex flex-col min-h-screen pb-24">
+                    {/* Header com Busca */}
+                    <div className="bg-white px-4 pt-4 pb-2 sticky top-0 z-20 pt-safe shadow-[0_4px_20px_-10px_rgba(0,0,0,0.05)]">
+                        <div className="flex items-center justify-between mb-4">
+                            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Meus Prompts</h1>
+                            <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">
+                                {prompts.length}
+                            </div>
+                        </div>
+                        <div className="relative">
+                            <input 
+                                type="text"
+                                value={filter}
+                                onChange={(e) => setFilter(e.target.value)}
+                                placeholder="Buscar prompts..."
+                                className="w-full h-10 pl-10 pr-4 rounded-lg bg-slate-100 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm"
+                            />
+                            <div className="absolute left-3 top-2.5 text-slate-400">
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="p-4 space-y-2">
+                        {loading ? (
+                            <div className="flex justify-center py-10"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div></div>
+                        ) : filteredPrompts.length === 0 ? (
+                            <div className="text-center py-12 text-gray-400 flex flex-col items-center">
+                                <svg className="w-12 h-12 mb-3 opacity-20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                                <p>Nenhum prompt encontrado.</p>
+                            </div>
+                        ) : (
+                            filteredPrompts.map(prompt => (
+                                <PromptCard key={prompt.id} prompt={prompt} onClick={setSelectedPrompt} />
+                            ))
+                        )}
+                    </div>
+                </div>
+            );
+
+            const AddView = () => (
+                <div className="flex flex-col h-screen pb-24 bg-slate-50">
+                     <div className="bg-white border-b border-gray-100 px-4 py-3 sticky top-0 z-20 pt-safe text-center">
+                        <h2 className="text-lg font-bold text-gray-900">Novo Prompt</h2>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-4 flex flex-col">
+                        <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex flex-col flex-1">
+                            <InputField 
+                                label="Título do Prompt" 
+                                placeholder="Ex: Engenheiro React Senior"
+                                value={formData.title}
+                                onChange={(e) => setFormData({...formData, title: e.target.value})}
+                            />
+                            
+                            <InputField 
+                                label="Descrição Curta" 
+                                placeholder="Ex: Cria SPAs em arquivo único"
+                                value={formData.description}
+                                onChange={(e) => setFormData({...formData, description: e.target.value})}
+                            />
+
+                            <SelectField 
+                                label="Categoria"
+                                value={formData.category}
+                                onChange={(e) => setFormData({...formData, category: e.target.value})}
+                                options={[
+                                    { value: 'Geral', label: 'Geral' },
+                                    { value: 'Código', label: 'Código' },
+                                    { value: 'Texto', label: 'Texto / Redação' },
+                                    { value: 'Imagem', label: 'Imagem / Design' },
+                                    { value: 'Marketing', label: 'Marketing' }
+                                ]}
+                            />
+
+                            <TextAreaField 
+                                label="Corpo do Prompt (Texto Completo)"
+                                placeholder="Cole o prompt aqui..."
+                                value={formData.body}
+                                onChange={(e) => setFormData({...formData, body: e.target.value})}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="p-4 bg-white border-t border-gray-100 sticky bottom-16">
+                        <button 
+                            onClick={handleSave}
+                            disabled={saving}
+                            className={`w-full h-12 rounded-xl font-bold text-white shadow-lg shadow-indigo-200 transition-all flex items-center justify-center gap-2 active:scale-[0.98] ${saving ? 'bg-indigo-400' : 'bg-indigo-600 hover:bg-indigo-700'}`}
+                        >
+                            {saving ? 'Salvando...' : 'Salvar Prompt'}
+                        </button>
+                    </div>
+                </div>
+            );
+
+            const SettingsView = () => (
+                <div className="flex flex-col min-h-screen bg-slate-50 items-center justify-center p-6 pb-24 text-center">
+                    <div className="w-16 h-16 bg-white rounded-2xl shadow-sm flex items-center justify-center mb-4 text-indigo-600">
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                    </div>
+                    <h2 className="text-xl font-bold text-gray-800">Status do Sistema</h2>
+                    <p className="text-gray-500 mb-6 text-sm">Versão 1.0.0 • Mobile First</p>
+                    <div className="bg-green-100 text-green-700 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-green-500"></div>
+                        Firebase Conectado
+                    </div>
+                </div>
+            );
+
+            return (
+                <div className="antialiased text-gray-900 h-full relative selection:bg-indigo-100 selection:text-indigo-700">
+                    {view === 'dashboard' && <DashboardView />}
+                    {view === 'add' && <AddView />}
+                    {view === 'settings' && <SettingsView />}
+                    
+                    <BottomNav currentView={view} onChangeView={setView} />
+                    
+                    {selectedPrompt && (
+                        <DetailModal 
+                            prompt={selectedPrompt} 
+                            onClose={() => setSelectedPrompt(null)} 
+                        />
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
